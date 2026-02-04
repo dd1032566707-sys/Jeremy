@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NAVIoT色彩规范智能匹配工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .color-card { transition: all 0.2s ease-out; position: relative; }
+        .active-match { 
+            outline: 4px solid #3b82f6; 
+            outline-offset: 2px; 
+            z-index: 20; 
+            transform: scale(1.05); 
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+        .checkerboard {
+            background-image: conic-gradient(#e5e7eb 25%, white 0 50%, #e5e7eb 0 75%, white 0);
+            background-size: 12px 12px;
+        }
+        input[type=range] { -webkit-appearance: none; background: transparent; }
+        input[type=range]::-webkit-slider-runnable-track { background: #e2e8f0; height: 8px; border-radius: 4px; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; height: 18px; width: 18px; border-radius: 50%; background: #2563eb; cursor: pointer; margin-top: -5px; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+        
+        /* 复制提示气泡样式 */
+        .copy-toast {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #1e293b;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 12px;
+            z-index: 100;
+            animation: fadeInOut 1.5s forwards;
+        }
+        @keyframes fadeInOut {
+            0% { opacity: 0; transform: translate(-50%, 10px); }
+            20% { opacity: 1; transform: translate(-50%, 0); }
+            80% { opacity: 1; transform: translate(-50%, 0); }
+            100% { opacity: 0; transform: translate(-50%, -10px); }
+        }
+        
+        .copy-btn-hint {
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        .color-card:hover .copy-btn-hint {
+            opacity: 1;
+        }
+
+        /* 移除数字输入框微调按钮 */
+        input::-webkit-outer-spin-button,
+        input::-webkit-inner-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen text-slate-900 pb-20">
+
+<div class="max-w-7xl mx-auto px-4 py-10">
+    <header class="mb-12 text-center">
+        <h1 class="text-4xl font-extrabold text-slate-900 mb-3 tracking-tight">NAVIoT色彩规范智能匹配工具</h1>
+        <p class="text-slate-500 text-lg">输入任意色值或调整透明度，自动匹配并一键复制规范变量</p>
+    </header>
+
+    <div class="flex flex-col lg:flex-row gap-10">
+        <!-- 左侧控制面板 -->
+        <div class="w-full lg:w-80 flex-shrink-0">
+            <div class="bg-white p-6 rounded-3xl shadow-xl shadow-slate-200/50 border border-slate-100 sticky top-10 space-y-8">
+                <div>
+                    <h2 class="text-sm font-bold text-slate-400 uppercase tracking-widest mb-4">颜色选取</h2>
+                    <div class="flex gap-3">
+                        <input type="color" id="colorPicker" class="w-14 h-12 rounded-xl border-2 border-slate-100 cursor-pointer overflow-hidden">
+                        <input type="text" id="colorInput" placeholder="#0088FF" 
+                               class="flex-1 px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none font-mono text-sm transition-all">
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex justify-between items-center mb-3">
+                        <h2 class="text-sm font-bold text-slate-400 uppercase tracking-widest">不透明度 (Alpha)</h2>
+                        <div class="flex items-center bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 focus-within:border-blue-500 transition-colors">
+                            <input type="number" id="alphaInput" min="0" max="100" value="100" 
+                                   class="w-10 bg-transparent text-right font-mono font-bold text-blue-600 outline-none text-sm">
+                            <span class="text-slate-400 text-xs font-bold ml-0.5">%</span>
+                        </div>
+                    </div>
+                    <input type="range" id="alphaSlider" min="0" max="100" value="100" class="w-full cursor-pointer">
+                </div>
+
+                <div class="pt-6 border-t border-slate-50">
+                    <h2 class="text-xs font-bold text-slate-400 uppercase tracking-widest mb-4 text-center">当前视觉预览</h2>
+                    <div class="checkerboard rounded-2xl p-1 shadow-inner">
+                        <div id="previewBox" class="w-full h-24 rounded-xl flex flex-col items-center justify-center border border-white/20 transition-colors duration-300">
+                            <span id="previewHex" class="text-lg font-mono font-bold">#0088FF</span>
+                            <span id="previewRgba" class="text-[10px] font-mono opacity-60 mt-1">rgba(0, 136, 255, 1.00)</span>
+                        </div>
+                    </div>
+                    <p id="blendNote" class="text-[10px] text-slate-400 mt-3 text-center italic hidden">* 已合成白色背景进行对比</p>
+                </div>
+
+                <!-- 匹配结果 -->
+                <div id="matchResult" class="pt-6 border-t border-slate-50 hidden transition-all">
+                    <div class="flex items-center gap-4 mb-5">
+                        <div id="resultSwatch" class="w-14 h-14 rounded-2xl shadow-md border border-white"></div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center gap-1 group cursor-pointer" onclick="copyText(document.getElementById('resultName').innerText, '变量名')">
+                                <div id="resultName" class="font-black text-slate-900 truncate text-base group-hover:text-blue-600 transition-colors">变量名</div>
+                                <svg class="w-3 h-3 text-slate-300 group-hover:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2"></path></svg>
+                            </div>
+                            <div class="flex items-center gap-1 mt-0.5 group cursor-pointer" onclick="copyText(document.getElementById('resultHex').innerText, '色值')">
+                                <div id="resultHex" class="text-xs font-mono text-blue-500 font-bold uppercase tracking-wider group-hover:underline">#000000</div>
+                                <svg class="w-3 h-3 text-blue-300 opacity-0 group-hover:opacity-100 transition-opacity" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2"></path></svg>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-blue-50/50 rounded-2xl p-4 mb-5">
+                        <div class="text-[10px] text-blue-400 font-black uppercase mb-1 tracking-tighter">规范定义 / 作用</div>
+                        <div id="resultDesc" class="text-xs text-blue-900 leading-relaxed font-medium">说明文字内容</div>
+                    </div>
+                    <div class="space-y-2">
+                        <div class="flex justify-between text-[10px] font-black text-slate-400 uppercase">
+                            <span>匹配精度</span>
+                            <span id="simText">0%</span>
+                        </div>
+                        <div class="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                            <div id="simBar" class="h-full bg-blue-600 transition-all duration-700 ease-out" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右侧调色板展示 -->
+        <div class="flex-1 space-y-12">
+            <div id="paletteContainer" class="grid grid-cols-1 gap-10">
+                <!-- 动态生成 -->
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 复制功能
+    function copyText(text, type) {
+        const textArea = document.createElement("textarea");
+        textArea.value = text;
+        document.body.appendChild(textArea);
+        textArea.select();
+        try {
+            document.execCommand('copy');
+            showToast(`已复制${type}: ${text}`);
+        } catch (err) {
+            console.error('复制失败', err);
+        }
+        document.body.removeChild(textArea);
+    }
+
+    function showToast(msg) {
+        const oldToast = document.querySelector('.copy-toast');
+        if (oldToast) oldToast.remove();
+        
+        const toast = document.createElement('div');
+        toast.className = 'copy-toast';
+        toast.innerText = msg;
+        document.body.appendChild(toast);
+        setTimeout(() => toast.remove(), 1500);
+    }
+
+    // 规范数据
+    const designSystem = [
+        {
+            category: "1. 品牌色体系 (Primary)",
+            items: [
+                { id: "colorPrimary", hex: "#0088FF", desc: "品牌主色" },
+                { id: "colorPrimaryBg", hex: "#E6F7FF", desc: "主色浅色背景色" },
+                { id: "colorPrimaryBgHover", hex: "#A3E0FF", desc: "主色浅色背景悬浮态" },
+                { id: "colorPrimaryBorder", hex: "#7ACEFF", desc: "主色描边色" },
+                { id: "colorPrimaryBorderHover", hex: "#52BAFF", desc: "主色描边色悬浮态" },
+                { id: "colorPrimaryHover", hex: "#29A2FF", desc: "主色悬浮态" },
+                { id: "colorPrimaryActive", hex: "#006CD9", desc: "主色激活态" },
+                { id: "colorPrimaryText", hex: "#0088FF", desc: "主色文本" },
+                { id: "colorPrimaryTextHover", hex: "#29A2FF", desc: "主色文本悬浮态" },
+                { id: "colorPrimaryTextActive", hex: "#006CD9", desc: "主色文本激活态" }
+            ]
+        },
+        {
+            category: "2. 警戒色体系 (Warning)",
+            items: [
+                { id: "colorWarning", hex: "#FF8D28", desc: "警戒色主色" },
+                { id: "colorWarningBg", hex: "#FFF9F0", desc: "警戒色浅色背景色" },
+                { id: "colorWarningBgHover", hex: "#FFEBCC", desc: "警戒色浅色背景悬浮态" },
+                { id: "colorWarningBorder", hex: "#FFD7A3", desc: "警戒色描边色" },
+                { id: "colorWarningBorderHover", hex: "#FFC17A", desc: "警戒色描边色悬浮态" },
+                { id: "colorWarningHover", hex: "#FFC17A", desc: "警戒色深色悬浮态" },
+                { id: "colorWarningActive", hex: "#D96B18", desc: "警戒色深色激活态" },
+                { id: "colorWarningText", hex: "#FF8D28", desc: "警戒色文本默认态" },
+                { id: "colorWarningTextHover", hex: "#FFA852", desc: "警戒色文本悬浮态" },
+                { id: "colorWarningTextActive", hex: "#D96B18", desc: "警戒色文本激活态" }
+            ]
+        },
+        {
+            category: "3. 成功色体系 (Success)",
+            items: [
+                { id: "colorSuccess", hex: "#34C759", desc: "成功色主色" },
+                { id: "colorSuccessBg", hex: "#F0FFF1", desc: "成功色浅色背景色" },
+                { id: "colorSuccessBgHover", hex: "#E1FAE4", desc: "成功色浅色背景悬浮态" },
+                { id: "colorSuccessBorder", hex: "#AFEDB9", desc: "成功色描边色" },
+                { id: "colorSuccessBorderHover", hex: "#82E093", desc: "成功色描边色悬浮态" },
+                { id: "colorSuccessHover", hex: "#82E093", desc: "成功色深色悬浮态" },
+                { id: "colorSuccessActive", hex: "#22A146", desc: "成功色深色激活态" },
+                { id: "colorSuccessText", hex: "#34C759", desc: "成功色文本默认态" },
+                { id: "colorSuccessTextHover", hex: "#59D473", desc: "成功色文本悬浮态" },
+                { id: "colorSuccessTextActive", hex: "#22A146", desc: "成功色文本激活态" }
+            ]
+        },
+        {
+            category: "4. 错误色体系 (Error)",
+            items: [
+                { id: "colorError", hex: "#FF383C", desc: "错误色主色" },
+                { id: "colorErrorBg", hex: "#FFF2F0", desc: "错误色浅色背景色" },
+                { id: "colorErrorBgHover", hex: "#FFDFDB", desc: "错误色浅色背景悬浮态" },
+                { id: "colorErrorBorder", hex: "#FFB9B3", desc: "错误色描边色" },
+                { id: "colorErrorBorderHover", hex: "#FF908A", desc: "错误色描边色悬浮态" },
+                { id: "colorErrorHover", hex: "#FF6461", desc: "错误色深色悬浮态" },
+                { id: "colorErrorActive", hex: "#D9252E", desc: "错误色深色激活态" },
+                { id: "colorErrorText", hex: "#FF383C", desc: "错误色文本默认态" },
+                { id: "colorErrorTextHover", hex: "#FF6461", desc: "错误色文本悬浮态" },
+                { id: "colorErrorTextActive", hex: "#D9252E", desc: "错误色文本激活态" }
+            ]
+        },
+        {
+            category: "5. 13 级中性色体系 (Neutral)",
+            items: [
+                { id: "NeutralBlackExt", hex: "#000000", desc: "极黑" },
+                { id: "NeutralBlack1", hex: "#222222", desc: "深黑灰 1" },
+                { id: "NeutralBlack2", hex: "#333333", desc: "深黑灰 2" },
+                { id: "NeutralBlack3", hex: "#666666", desc: "正文黑灰" },
+                { id: "NeutralBlack4", hex: "#999999", desc: "次要黑灰" },
+                { id: "NeutralGray1", hex: "#AAAAAA", desc: "弱说明灰 1" },
+                { id: "NeutralGray2", hex: "#BBBBBB", desc: "弱说明灰 2" },
+                { id: "NeutralGray3", hex: "#CCCCCC", desc: "轻分割灰 1" },
+                { id: "NeutralGray4", hex: "#DDDDDD", desc: "轻分割灰 2" },
+                { id: "NeutralGray5", hex: "#EEEEEE", desc: "轻分割灰 3" },
+                { id: "NeutralBgGray1", hex: "#F2F2F2", desc: "浅背景灰 1" },
+                { id: "NeutralBgGray2", hex: "#F8F8F8", desc: "浅背景灰 2" },
+                { id: "NeutralWhite", hex: "#FFFFFF", desc: "纯白" }
+            ]
+        }
+    ];
+
+    // UI 引用
+    const colorInput = document.getElementById('colorInput');
+    const colorPicker = document.getElementById('colorPicker');
+    const alphaSlider = document.getElementById('alphaSlider');
+    const alphaInput = document.getElementById('alphaInput');
+    const previewBox = document.getElementById('previewBox');
+    const paletteContainer = document.getElementById('paletteContainer');
+
+    const ColorEngine = {
+        parse(str) {
+            const el = document.createElement('div');
+            el.style.color = str;
+            document.body.appendChild(el);
+            const style = window.getComputedStyle(el).color;
+            document.body.removeChild(el);
+            const match = style.match(/\d+(\.\d+)?/g);
+            return {
+                r: parseInt(match[0]),
+                g: parseInt(match[1]),
+                b: parseInt(match[2]),
+                a: match[3] ? parseFloat(match[3]) : 1
+            };
+        },
+        toHex(r, g, b) {
+            return "#" + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+        },
+        blendWithWhite(rgba) {
+            return {
+                r: Math.round(rgba.r * rgba.a + 255 * (1 - rgba.a)),
+                g: Math.round(rgba.g * rgba.a + 255 * (1 - rgba.a)),
+                b: Math.round(rgba.b * rgba.a + 255 * (1 - rgba.a))
+            };
+        },
+        getDistance(c1, c2) {
+            const rmean = (c1.r + c2.r) / 2;
+            const r = c1.r - c2.r;
+            const g = c1.g - c2.g;
+            const b = c1.b - c2.b;
+            return Math.sqrt((((512 + rmean) * r * r) >> 8) + 4 * g * g + (((767 - rmean) * b * b) >> 8));
+        }
+    };
+
+    function runMatch() {
+        try {
+            const inputStr = colorInput.value.trim();
+            if(!inputStr) return;
+
+            const rgba = ColorEngine.parse(inputStr);
+            const alphaPct = Math.round(rgba.a * 100);
+            
+            // 同步控制项
+            alphaSlider.value = alphaPct;
+            alphaInput.value = alphaPct;
+
+            const visualColor = ColorEngine.blendWithWhite(rgba);
+            const visualHex = ColorEngine.toHex(visualColor.r, visualColor.g, visualColor.b);
+
+            previewBox.style.backgroundColor = `rgba(${rgba.r}, ${rgba.g}, ${rgba.b}, ${rgba.a})`;
+            document.getElementById('previewHex').innerText = visualHex;
+            document.getElementById('previewRgba').innerText = `rgba(${rgba.r}, ${rgba.g}, ${rgba.b}, ${rgba.a.toFixed(2)})`;
+            
+            const luma = 0.2126 * visualColor.r + 0.7152 * visualColor.g + 0.0722 * visualColor.b;
+            previewBox.style.color = luma > 160 ? '#0f172a' : '#ffffff';
+            document.getElementById('blendNote').classList.toggle('hidden', rgba.a === 1);
+
+            let best = null;
+            let minDiff = Infinity;
+
+            designSystem.forEach(cat => {
+                cat.items.forEach(item => {
+                    const targetRgb = ColorEngine.parse(item.hex);
+                    const diff = ColorEngine.getDistance(visualColor, targetRgb);
+                    if (diff < minDiff) {
+                        minDiff = diff;
+                        best = item;
+                    }
+                });
+            });
+
+            document.querySelectorAll('.active-match').forEach(e => e.classList.remove('active-match'));
+            if (best) {
+                const card = document.getElementById(`card-${best.id}`);
+                if (card) card.classList.add('active-match');
+
+                document.getElementById('matchResult').classList.remove('hidden');
+                document.getElementById('resultSwatch').style.backgroundColor = best.hex;
+                document.getElementById('resultName').innerText = best.id;
+                document.getElementById('resultHex').innerText = best.hex;
+                document.getElementById('resultDesc').innerText = best.desc;
+
+                const score = Math.max(0, 100 - (minDiff / 5)).toFixed(1);
+                document.getElementById('simText').innerText = score + "%";
+                document.getElementById('simBar').style.width = score + "%";
+            }
+        } catch(e) {}
+    }
+
+    function updateAlphaFromUI(value) {
+        let val = parseInt(value);
+        if (isNaN(val)) val = 100;
+        val = Math.max(0, Math.min(100, val));
+        
+        const current = ColorEngine.parse(colorInput.value);
+        colorInput.value = `rgba(${current.r}, ${current.g}, ${current.b}, ${(val/100).toFixed(2)})`;
+        runMatch();
+    }
+
+    function init() {
+        designSystem.forEach(cat => {
+            const section = document.createElement('div');
+            section.className = "bg-white p-8 rounded-[2rem] border border-slate-100 shadow-sm";
+            section.innerHTML = `<h3 class="text-xs font-black text-slate-400 uppercase tracking-[0.2em] mb-8 flex items-center gap-3">
+                <span class="w-8 h-[2px] bg-slate-200"></span>${cat.category}</h3>`;
+            
+            const grid = document.createElement('div');
+            grid.className = "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-6";
+            
+            cat.items.forEach(item => {
+                const card = document.createElement('div');
+                card.id = `card-${item.id}`;
+                card.className = "color-card group p-4 rounded-2xl bg-slate-50 border border-transparent cursor-pointer hover:bg-white hover:border-slate-200";
+                card.innerHTML = `
+                    <div class="w-full aspect-square rounded-xl mb-4 shadow-inner group-hover:shadow-md transition-all relative overflow-hidden" style="background-color: ${item.hex}">
+                         <div class="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity" onclick="event.stopPropagation(); copyText('${item.id}', '变量名')">
+                            <span class="text-[10px] text-white font-bold bg-blue-600 px-2 py-1 rounded shadow-lg">复制变量</span>
+                         </div>
+                    </div>
+                    <div class="text-[11px] font-black text-slate-900 truncate mb-1 uppercase tracking-tight">${item.id}</div>
+                    <div class="text-[10px] font-mono text-slate-400 font-bold flex items-center justify-between">
+                        ${item.hex}
+                        <button class="copy-btn-hint text-blue-500 hover:text-blue-700" onclick="event.stopPropagation(); copyText('${item.hex}', '色值')">
+                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7v8a2 2 0 002 2h6M8 7V5a2 2 0 012-2h4.586a1 1 0 01.707.293l4.414 4.414a1 1 0 01.293.707V15a2 2 0 01-2 2h-2M8 7H6a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2v-2"></path></svg>
+                        </button>
+                    </div>
+                `;
+                card.onclick = () => {
+                    colorInput.value = item.hex;
+                    runMatch();
+                };
+                grid.appendChild(card);
+            });
+            section.appendChild(grid);
+            paletteContainer.appendChild(section);
+        });
+
+        colorInput.addEventListener('input', runMatch);
+        colorPicker.addEventListener('input', (e) => {
+            colorInput.value = e.target.value.toUpperCase();
+            runMatch();
+        });
+        
+        alphaSlider.addEventListener('input', (e) => updateAlphaFromUI(e.target.value));
+        alphaInput.addEventListener('input', (e) => updateAlphaFromUI(e.target.value));
+        alphaInput.addEventListener('blur', (e) => {
+            let val = parseInt(e.target.value);
+            if (isNaN(val)) val = 100;
+            e.target.value = Math.max(0, Math.min(100, val));
+        });
+
+        colorInput.value = "#0088FF";
+        runMatch();
+    }
+
+    window.onload = init;
+</script>
+
+</body>
+</html>
